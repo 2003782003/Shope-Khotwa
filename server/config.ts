@@ -31,6 +31,13 @@ const EnvSchema = z.object({
   DB_SSL: optionalBoolEnv,
   DB_POOL_MAX: z.coerce.number().int().min(1).max(50).default(10),
 
+  // @supabase/server reads these from process.env; declaring them here keeps
+  // the server configuration validated and typed in one place.
+  SUPABASE_URL: z.string().url().optional(),
+  SUPABASE_PUBLISHABLE_KEY: z.string().optional(),
+  SUPABASE_SECRET_KEY: z.string().optional(),
+  SUPABASE_JWKS_URL: z.string().url().optional(),
+
   SESSION_SECRET: z.string().min(32).optional(),
   SESSION_TTL_MINUTES: z.coerce.number().int().min(5).max(1440).default(30),
   SESSION_ABSOLUTE_HOURS: z.coerce.number().int().min(1).max(720).default(12),
@@ -66,6 +73,23 @@ const EnvSchema = z.object({
 });
 
 export type AppConfig = ReturnType<typeof buildConfig>;
+
+/**
+ * Supabase-hosted PostgreSQL always requires TLS. Detect its hosts so a
+ * forgotten DB_SSL=true cannot turn into a confusing `pg_hba.conf` error.
+ * Direct:   db.<ref>.supabase.co
+ * Pooler:   <region>.pooler.supabase.com
+ * Newer:    <ref>.supabase.com  (with db. / pooler prefixes)
+ */
+export function isSupabaseDatabaseUrl(connectionString?: string): boolean {
+  if (!connectionString) return false;
+  try {
+    const host = new URL(connectionString).hostname.toLowerCase();
+    return host.endsWith('.supabase.com') || host.endsWith('.supabase.co');
+  } catch {
+    return false;
+  }
+}
 
 /** Detect secrets accidentally exposed to the browser bundle. */
 function assertNoBrowserSecrets(env: NodeJS.ProcessEnv, isProd: boolean): string[] {
@@ -131,8 +155,16 @@ export function buildConfig(raw: NodeJS.ProcessEnv = process.env) {
     port: env.PORT,
     origins,
     databaseUrl: env.DATABASE_URL,
-    dbSsl: env.DB_SSL ?? isProd,
+    // Supabase rejects non-TLS connections, so enable SSL automatically for
+    // its hosts even in local development unless DB_SSL was set explicitly.
+    dbSsl: env.DB_SSL ?? (isProd || isSupabaseDatabaseUrl(env.DATABASE_URL)),
     dbPoolMax: env.DB_POOL_MAX,
+    supabase: {
+      url: env.SUPABASE_URL,
+      publishableKey: env.SUPABASE_PUBLISHABLE_KEY,
+      secretKey: env.SUPABASE_SECRET_KEY,
+      jwksUrl: env.SUPABASE_JWKS_URL,
+    },
     sessionSecret,
     sessionTtlMs: env.SESSION_TTL_MINUTES * 60_000,
     sessionAbsoluteMs: env.SESSION_ABSOLUTE_HOURS * 3_600_000,

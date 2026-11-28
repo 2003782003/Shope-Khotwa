@@ -17,11 +17,14 @@
     "deploy": "gh-pages -d build",
     "test:security": "node --import tsx --test server/tests/security.test.ts",
     "db:migrate": "tsx server/scripts/migrate.ts",
+    "supabase:check": "tsx server/scripts/supabase-check.ts",
+    "supabase:api-check": "tsx server/scripts/supabase-api-check.ts",
     "admin:create": "tsx server/scripts/create-admin.ts",
     "seed:staff": "tsx server/scripts/seed-staff.ts"
   },
   "homepage": "https://2003782003.github.io/Shope-Khotwa/",
   "dependencies": {
+    "@supabase/server": "^1.9.2",
     "@tailwindcss/vite": "^4.2.1",
     "argon2": "^0.44.0",
     "cookie-parser": "^1.4.7",

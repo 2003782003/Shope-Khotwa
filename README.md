@@ -1,5 +1,7 @@
 # React + TypeScript + Vite
 
+> **قاعدة البيانات:**المشروع يستخدم PostgreSQL (خادم Express + `pg`). لربطه بـ Supabase اتبع [`SUPABASE.md`](SUPABASE.md).
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:

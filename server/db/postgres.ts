@@ -4,6 +4,7 @@ import type {
   RateLimitResult, Repo, SafeUser, SessionWithUser, UserRole, UserRow,
 } from './types';
 import { currentDbContext, type DbContext } from './context';
+import type { PgSslOption } from '../lib/pg-ssl';
 
 const ORDER_COLUMNS = `
   o.id, o.invoice_number, o.product_id, o.product_name, o.product_price, o.quantity,
@@ -94,10 +95,10 @@ export class PostgresRepo implements Repo {
   readonly kind = 'postgres' as const;
   private pool: Pool;
 
-  constructor(opts: { connectionString: string; ssl: boolean; max: number }) {
+  constructor(opts: { connectionString: string; ssl: PgSslOption; max: number }) {
     this.pool = new Pool({
       connectionString: opts.connectionString,
-      ssl: opts.ssl ? { rejectUnauthorized: true } : false,
+      ssl: opts.ssl,
       max: opts.max,
       statement_timeout: 15_000,
       idle_in_transaction_session_timeout: 15_000,

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { buildConfig } from '../config';
 import { runAs } from '../db/context';
 import { PostgresRepo } from '../db/postgres';
+import { pgSslOptions } from '../lib/pg-ssl';
 import { hashPassword } from '../lib/passwords';
 
 /**
@@ -80,7 +81,7 @@ async function main(): Promise<void> {
   const credentials = await loadOrCreateCredentials();
   const repo = new PostgresRepo({
     connectionString: config.databaseUrl,
-    ssl: config.dbSsl,
+    ssl: pgSslOptions(config.databaseUrl, config.dbSsl),
     max: config.dbPoolMax,
   });
 

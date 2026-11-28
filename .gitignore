@@ -20,6 +20,8 @@ lerna-debug.log*
 .env.*
 !.env.example
 *.pem
+# Public Supabase root CA used to verify TLS; safe to commit.
+!server/db/certs/supabase-root-2021.pem
 *.key
 *.p12
 *.pfx

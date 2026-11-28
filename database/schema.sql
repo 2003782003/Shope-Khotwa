@@ -760,7 +760,8 @@ SELECT
     SUM(o.quantity) AS total_quantity_sold,
     SUM(o.subtotal) AS total_revenue
 FROM products p
-    LEFT JOIN orders o ON o.product_id = p.id
+    -- orders.product_id stores the catalog SKU (VARCHAR), not products.id (UUID).
+    LEFT JOIN orders o ON o.product_id = p.sku
     AND o.status != 'cancelled'
 GROUP BY
     p.id,
@@ -1495,6 +1496,10 @@ ALTER TABLE email_login_challenges ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE password_reset_tokens ENABLE ROW LEVEL SECURITY;
 
+-- The password is deliberately NOT stored in this file: re-running migrations
+-- must not reset it. Set it once after applying the schema (see SUPABASE.md):
+--   ALTER ROLE khotwa_app WITH LOGIN PASSWORD '<strong-random-password>';
+
 ALTER TABLE rate_limits ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY;
@@ -1518,6 +1523,21 @@ CREATE OR REPLACE FUNCTION app_customer_id_for_phone() RETURNS uuid
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
     SELECT id FROM customers WHERE phone = app_phone() LIMIT 1
   $$;
+
+-- Products are server-authoritative: only the API's system context may read or
+-- update stock/prices. The storefront catalog itself lives in src/lib/data.ts.
+ALTER TABLE products ENABLE ROW LEVEL SECURITY;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policy
+    WHERE polrelid = 'public.products'::regclass AND polname = 'sys_products'
+  ) THEN
+    CREATE POLICY sys_products ON products FOR ALL
+      USING (app_is_system ()) WITH CHECK (app_is_system ());
+  END IF;
+END $$;
 
 -- users / sessions / email challenges / reset tokens / rate limits: server-internal only.
 CREATE POLICY sys_users ON users FOR ALL USING (app_is_system ())

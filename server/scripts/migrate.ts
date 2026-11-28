@@ -2,20 +2,22 @@ import 'dotenv/config';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Pool } from 'pg';
+import { buildConfig } from '../config';
+import { pgSslOptions } from '../lib/pg-ssl';
 
 /**
  * Applies database/schema.sql to DATABASE_URL.
  * Run with: npm run db:migrate
  */
 async function main(): Promise<void> {
-  const databaseUrl = process.env.DATABASE_URL;
+  const config = buildConfig(process.env);
+  const databaseUrl = config.databaseUrl;
   if (!databaseUrl) {
     throw new Error('DATABASE_URL is required to run migrations');
   }
-  const isProd = process.env.NODE_ENV === 'production';
   const pool = new Pool({
     connectionString: databaseUrl,
-    ssl: process.env.DB_SSL === 'true' || isProd ? { rejectUnauthorized: true } : false,
+    ssl: pgSslOptions(databaseUrl, config.dbSsl),
     max: 1,
   });
 
@@ -28,7 +30,7 @@ async function main(): Promise<void> {
     await client.query('BEGIN');
     await client.query(sql);
     await client.query('COMMIT');
-     
+
     console.log(`[db] schema applied from ${schemaPath}`);
   } catch (err) {
     await client.query('ROLLBACK').catch(() => undefined);
@@ -40,7 +42,7 @@ async function main(): Promise<void> {
 }
 
 void main().catch((err) => {
-   
+
   console.error('[db] migration failed:', err instanceof Error ? err.message : err);
   process.exit(1);
 });
