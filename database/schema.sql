@@ -3,6 +3,11 @@
 -- PostgreSQL 15+
 -- Algerian market — prices in DZD, 58 wilayas, local delivery companies
 -- Compliant with Algerian Data Protection Law 18-07
+--
+-- This script is idempotent: it is safe to run on an empty database and to
+-- re-run on a partially-installed one. ENUMs that already exist are skipped,
+-- tables/indexes use IF NOT EXISTS, and triggers/policies are dropped and
+-- recreated. Seed data uses ON CONFLICT DO NOTHING.
 -- ============================================================================
 
 -- ─── Extensions ─────────────────────────────────────────────────────────────
@@ -12,9 +17,15 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- ─── ENUM Types ─────────────────────────────────────────────────────────────
 
-CREATE TYPE lang AS ENUM ('ar', 'fr', 'en');
+DO $$
+BEGIN
+  CREATE TYPE lang AS ENUM ('ar', 'fr', 'en');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 
-CREATE TYPE order_status AS ENUM (
+DO $$
+BEGIN
+  CREATE TYPE order_status AS ENUM (
   'new',
   'confirmed',
   'preparing',
@@ -24,40 +35,58 @@ CREATE TYPE order_status AS ENUM (
   'cancelled',
   'returned'
 );
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 
-CREATE TYPE payment_method AS ENUM (
+DO $$
+BEGIN
+  CREATE TYPE payment_method AS ENUM (
   'cod',         -- الدفع عند الاستلام
   'cib',         -- بطاقة CIB
   'edahabia',    -- بطاقة الذهبية
   'ccp',         -- حوالة بريدية CCP
   'baridimob'    -- بريدي موب
 );
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 
-CREATE TYPE payment_status AS ENUM (
+DO $$
+BEGIN
+  CREATE TYPE payment_status AS ENUM (
   'pending',
   'paid',
   'failed',
   'refunded'
 );
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 
-CREATE TYPE user_role AS ENUM (
+DO $$
+BEGIN
+  CREATE TYPE user_role AS ENUM (
   'admin',       -- مسؤول — كامل الصلاحيات
   'manager',     -- مدير المتجر — إدارة المنتجات والطلبات
   'delivery'     -- مشرف توصيل — تحديث حالات الشحن فقط
 );
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 
-CREATE TYPE product_category AS ENUM (
+DO $$
+BEGIN
+  CREATE TYPE product_category AS ENUM (
   'classic',
   'sport',
   'casual',
   'boots',
   'sandals'
 );
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 
 -- ─── 1. STORE SETTINGS ─────────────────────────────────────────────────────
 -- إعدادات المتجر العامة
 
-CREATE TABLE store_settings (
+CREATE TABLE IF NOT EXISTS store_settings (
     id INTEGER PRIMARY KEY DEFAULT 1,
     name_ar VARCHAR(255) NOT NULL DEFAULT 'خُطوة - أحذية رجالية',
     name_fr VARCHAR(255) NOT NULL DEFAULT 'KHOTWA - Chaussures Homme',
@@ -87,7 +116,7 @@ CREATE TABLE store_settings (
 -- ─── 2. USERS / ADMIN ACCOUNTS ─────────────────────────────────────────────
 -- حسابات المستخدمين (مسؤولين، مديرين، مشرفي توصيل)
 
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     email VARCHAR(255) NOT NULL UNIQUE,
     password_hash TEXT NOT NULL, -- Argon2id (server-side only)
@@ -101,14 +130,14 @@ CREATE TABLE users (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_users_email ON users (email);
+CREATE INDEX IF NOT EXISTS idx_users_email ON users (email);
 
-CREATE INDEX idx_users_role ON users (role);
+CREATE INDEX IF NOT EXISTS idx_users_role ON users (role);
 
 -- ─── 3. CATEGORIES ─────────────────────────────────────────────────────────
 -- الفئات (رئيسية وفرعية)
 
-CREATE TABLE categories (
+CREATE TABLE IF NOT EXISTS categories (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     slug VARCHAR(100) NOT NULL UNIQUE,
     name_ar VARCHAR(255) NOT NULL,
@@ -122,14 +151,14 @@ CREATE TABLE categories (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_categories_parent ON categories (parent_id);
+CREATE INDEX IF NOT EXISTS idx_categories_parent ON categories (parent_id);
 
-CREATE INDEX idx_categories_slug ON categories (slug);
+CREATE INDEX IF NOT EXISTS idx_categories_slug ON categories (slug);
 
 -- ─── 4. BRANDS ──────────────────────────────────────────────────────────────
 -- الماركات
 
-CREATE TABLE brands (
+CREATE TABLE IF NOT EXISTS brands (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     name VARCHAR(255) NOT NULL UNIQUE,
     slug VARCHAR(255) NOT NULL UNIQUE,
@@ -142,12 +171,12 @@ CREATE TABLE brands (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_brands_slug ON brands (slug);
+CREATE INDEX IF NOT EXISTS idx_brands_slug ON brands (slug);
 
 -- ─── 5. PRODUCTS ────────────────────────────────────────────────────────────
 -- المنتجات
 
-CREATE TABLE products (
+CREATE TABLE IF NOT EXISTS products (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     sku VARCHAR(50) UNIQUE, -- رمز المنتج
     name_ar VARCHAR(500) NOT NULL,
@@ -184,33 +213,33 @@ CREATE TABLE products (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_products_category ON products (category_id);
+CREATE INDEX IF NOT EXISTS idx_products_category ON products (category_id);
 
-CREATE INDEX idx_products_brand ON products (brand_id);
+CREATE INDEX IF NOT EXISTS idx_products_brand ON products (brand_id);
 
-CREATE INDEX idx_products_price ON products (price);
+CREATE INDEX IF NOT EXISTS idx_products_price ON products (price);
 
-CREATE INDEX idx_products_active ON products (is_active);
+CREATE INDEX IF NOT EXISTS idx_products_active ON products (is_active);
 
-CREATE INDEX idx_products_featured ON products (is_featured)
+CREATE INDEX IF NOT EXISTS idx_products_featured ON products (is_featured)
 WHERE
     is_featured = TRUE;
 
-CREATE INDEX idx_products_new ON products (is_new)
+CREATE INDEX IF NOT EXISTS idx_products_new ON products (is_new)
 WHERE
     is_new = TRUE;
 
-CREATE INDEX idx_products_discount ON products (discount)
+CREATE INDEX IF NOT EXISTS idx_products_discount ON products (discount)
 WHERE
     discount IS NOT NULL
     AND discount > 0;
 
-CREATE INDEX idx_products_stock ON products (stock_quantity);
+CREATE INDEX IF NOT EXISTS idx_products_stock ON products (stock_quantity);
 
 -- ─── 6. PRODUCT IMAGES ─────────────────────────────────────────────────────
 -- صور المنتجات (رفع متعدد)
 
-CREATE TABLE product_images (
+CREATE TABLE IF NOT EXISTS product_images (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     product_id UUID NOT NULL REFERENCES products (id) ON DELETE CASCADE,
     image_url VARCHAR(500) NOT NULL,
@@ -220,12 +249,12 @@ CREATE TABLE product_images (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_product_images_product ON product_images (product_id);
+CREATE INDEX IF NOT EXISTS idx_product_images_product ON product_images (product_id);
 
 -- ─── 7. PRODUCT SIZES ──────────────────────────────────────────────────────
 -- مقاسات المنتجات المتوفرة
 
-CREATE TABLE product_sizes (
+CREATE TABLE IF NOT EXISTS product_sizes (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     product_id UUID NOT NULL REFERENCES products (id) ON DELETE CASCADE,
     size VARCHAR(10) NOT NULL, -- '39', '40', '41', ...
@@ -234,12 +263,12 @@ CREATE TABLE product_sizes (
     UNIQUE (product_id, size)
 );
 
-CREATE INDEX idx_product_sizes_product ON product_sizes (product_id);
+CREATE INDEX IF NOT EXISTS idx_product_sizes_product ON product_sizes (product_id);
 
 -- ─── 8. PRODUCT COLORS ─────────────────────────────────────────────────────
 -- ألوان المنتجات المتوفرة
 
-CREATE TABLE product_colors (
+CREATE TABLE IF NOT EXISTS product_colors (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     product_id UUID NOT NULL REFERENCES products (id) ON DELETE CASCADE,
     name_ar VARCHAR(100) NOT NULL,
@@ -250,12 +279,12 @@ CREATE TABLE product_colors (
     UNIQUE (product_id, hex_code)
 );
 
-CREATE INDEX idx_product_colors_product ON product_colors (product_id);
+CREATE INDEX IF NOT EXISTS idx_product_colors_product ON product_colors (product_id);
 
 -- ─── 9. WILAYAS ─────────────────────────────────────────────────────────────
 -- الولايات الجزائرية (58 ولاية)
 
-CREATE TABLE wilayas (
+CREATE TABLE IF NOT EXISTS wilayas (
     code VARCHAR(2) PRIMARY KEY, -- '01' → '58'
     name_ar VARCHAR(100) NOT NULL,
     name_fr VARCHAR(100) NOT NULL,
@@ -263,12 +292,12 @@ CREATE TABLE wilayas (
     default_delivery_price INTEGER NOT NULL DEFAULT 400 -- سعر التوصيل الافتراضي
 );
 
-CREATE INDEX idx_wilayas_name_ar ON wilayas (name_ar);
+CREATE INDEX IF NOT EXISTS idx_wilayas_name_ar ON wilayas (name_ar);
 
 -- ─── 10. COMMUNES ───────────────────────────────────────────────────────────
 -- البلديات
 
-CREATE TABLE communes (
+CREATE TABLE IF NOT EXISTS communes (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     wilaya_code VARCHAR(2) NOT NULL REFERENCES wilayas (code) ON DELETE CASCADE,
     name_ar VARCHAR(255) NOT NULL,
@@ -278,12 +307,12 @@ CREATE TABLE communes (
     UNIQUE (wilaya_code, name_ar)
 );
 
-CREATE INDEX idx_communes_wilaya ON communes (wilaya_code);
+CREATE INDEX IF NOT EXISTS idx_communes_wilaya ON communes (wilaya_code);
 
 -- ─── 11. DELIVERY COMPANIES ────────────────────────────────────────────────
 -- شركات التوصيل المحلية
 
-CREATE TABLE delivery_companies (
+CREATE TABLE IF NOT EXISTS delivery_companies (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     name VARCHAR(255) NOT NULL,
     slug VARCHAR(255) NOT NULL UNIQUE,
@@ -301,12 +330,12 @@ CREATE TABLE delivery_companies (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_delivery_companies_active ON delivery_companies (is_active);
+CREATE INDEX IF NOT EXISTS idx_delivery_companies_active ON delivery_companies (is_active);
 
 -- ─── 12. DELIVERY PRICING ──────────────────────────────────────────────────
 -- أسعار التوصيل حسب الولاية وشركة التوصيل
 
-CREATE TABLE delivery_pricing (
+CREATE TABLE IF NOT EXISTS delivery_pricing (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     delivery_company_id UUID NOT NULL REFERENCES delivery_companies (id) ON DELETE CASCADE,
     wilaya_code VARCHAR(2) NOT NULL REFERENCES wilayas (code) ON DELETE CASCADE,
@@ -321,14 +350,14 @@ CREATE TABLE delivery_pricing (
     )
 );
 
-CREATE INDEX idx_delivery_pricing_company ON delivery_pricing (delivery_company_id);
+CREATE INDEX IF NOT EXISTS idx_delivery_pricing_company ON delivery_pricing (delivery_company_id);
 
-CREATE INDEX idx_delivery_pricing_wilaya ON delivery_pricing (wilaya_code);
+CREATE INDEX IF NOT EXISTS idx_delivery_pricing_wilaya ON delivery_pricing (wilaya_code);
 
 -- ─── 13. CUSTOMERS ──────────────────────────────────────────────────────────
 -- العملاء
 
-CREATE TABLE customers (
+CREATE TABLE IF NOT EXISTS customers (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     full_name VARCHAR(255) NOT NULL,
     phone VARCHAR(20) NOT NULL, -- contact for delivery only; never used for OTP
@@ -345,16 +374,16 @@ CREATE TABLE customers (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE UNIQUE INDEX idx_customers_phone ON customers (phone);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_customers_phone ON customers (phone);
 
-CREATE INDEX idx_customers_wilaya ON customers (wilaya_code);
+CREATE INDEX IF NOT EXISTS idx_customers_wilaya ON customers (wilaya_code);
 
-CREATE INDEX idx_customers_name ON customers (full_name);
+CREATE INDEX IF NOT EXISTS idx_customers_name ON customers (full_name);
 
 -- ─── 14. ORDERS ─────────────────────────────────────────────────────────────
 -- الطلبات (كل منتج بطلب مستقل بفاتورة مستقلة)
 
-CREATE TABLE orders (
+CREATE TABLE IF NOT EXISTS orders (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     invoice_number VARCHAR(20) NOT NULL UNIQUE, -- INV-2026-0001
     customer_id UUID NOT NULL REFERENCES customers (id) ON DELETE RESTRICT,
@@ -391,28 +420,28 @@ CREATE TABLE orders (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_orders_invoice ON orders (invoice_number);
+CREATE INDEX IF NOT EXISTS idx_orders_invoice ON orders (invoice_number);
 
-CREATE INDEX idx_orders_customer ON orders (customer_id);
+CREATE INDEX IF NOT EXISTS idx_orders_customer ON orders (customer_id);
 
-CREATE INDEX idx_orders_product ON orders (product_id);
+CREATE INDEX IF NOT EXISTS idx_orders_product ON orders (product_id);
 
-CREATE INDEX idx_orders_status ON orders (status);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status);
 
-CREATE INDEX idx_orders_payment_status ON orders (payment_status);
+CREATE INDEX IF NOT EXISTS idx_orders_payment_status ON orders (payment_status);
 
-CREATE INDEX idx_orders_wilaya ON orders (wilaya_code);
+CREATE INDEX IF NOT EXISTS idx_orders_wilaya ON orders (wilaya_code);
 
-CREATE INDEX idx_orders_delivery_company ON orders (delivery_company_id);
+CREATE INDEX IF NOT EXISTS idx_orders_delivery_company ON orders (delivery_company_id);
 
-CREATE INDEX idx_orders_created ON orders (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_created ON orders (created_at DESC);
 
-CREATE INDEX idx_orders_date_status ON orders (created_at DESC, status);
+CREATE INDEX IF NOT EXISTS idx_orders_date_status ON orders (created_at DESC, status);
 
 -- ─── 15. ORDER STATUS HISTORY ───────────────────────────────────────────────
 -- سجل تغييرات حالة الطلب
 
-CREATE TABLE order_status_history (
+CREATE TABLE IF NOT EXISTS order_status_history (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     order_id UUID NOT NULL REFERENCES orders (id) ON DELETE CASCADE,
     old_status order_status,
@@ -422,14 +451,14 @@ CREATE TABLE order_status_history (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_order_history_order ON order_status_history (order_id);
+CREATE INDEX IF NOT EXISTS idx_order_history_order ON order_status_history (order_id);
 
-CREATE INDEX idx_order_history_date ON order_status_history (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_order_history_date ON order_status_history (created_at DESC);
 
 -- ─── 16. PAYMENTS ───────────────────────────────────────────────────────────
 -- سجل المعاملات المالية
 
-CREATE TABLE payments (
+CREATE TABLE IF NOT EXISTS payments (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     order_id UUID NOT NULL REFERENCES orders (id) ON DELETE CASCADE,
     amount INTEGER NOT NULL CHECK (amount > 0),
@@ -442,9 +471,9 @@ CREATE TABLE payments (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_payments_order ON payments (order_id);
+CREATE INDEX IF NOT EXISTS idx_payments_order ON payments (order_id);
 
-CREATE INDEX idx_payments_status ON payments (status);
+CREATE INDEX IF NOT EXISTS idx_payments_status ON payments (status);
 
 -- ─── 17. STAFF EMAIL LOGIN CHALLENGES ───────────────────────────────────────
 -- رموز تحقق الدخول للموظفين (مدير النظام / مدير المبيعات فقط).
@@ -452,7 +481,7 @@ CREATE INDEX idx_payments_status ON payments (status);
 
 DROP TABLE IF EXISTS otp_verifications;
 
-CREATE TABLE email_login_challenges (
+CREATE TABLE IF NOT EXISTS email_login_challenges (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     user_id UUID NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     email VARCHAR(255) NOT NULL,
@@ -464,14 +493,14 @@ CREATE TABLE email_login_challenges (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_email_challenges_user ON email_login_challenges (user_id);
+CREATE INDEX IF NOT EXISTS idx_email_challenges_user ON email_login_challenges (user_id);
 
-CREATE INDEX idx_email_challenges_expires ON email_login_challenges (expires_at);
+CREATE INDEX IF NOT EXISTS idx_email_challenges_expires ON email_login_challenges (expires_at);
 
 -- ─── 18. PRODUCT REVIEWS ────────────────────────────────────────────────────
 -- تقييمات المنتجات
 
-CREATE TABLE product_reviews (
+CREATE TABLE IF NOT EXISTS product_reviews (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     product_id UUID NOT NULL REFERENCES products (id) ON DELETE CASCADE,
     customer_id UUID REFERENCES customers (id) ON DELETE SET NULL,
@@ -485,14 +514,14 @@ CREATE TABLE product_reviews (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_reviews_product ON product_reviews (product_id);
+CREATE INDEX IF NOT EXISTS idx_reviews_product ON product_reviews (product_id);
 
-CREATE INDEX idx_reviews_customer ON product_reviews (customer_id);
+CREATE INDEX IF NOT EXISTS idx_reviews_customer ON product_reviews (customer_id);
 
 -- ─── 19. EMAIL NOTIFICATION LOG ─────────────────────────────────────────────
 -- سجل الإشعارات المرسلة بالبريد فقط (لا SMS ولا واتساب آلي)
 
-CREATE TABLE notification_log (
+CREATE TABLE IF NOT EXISTS notification_log (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     recipient_email VARCHAR(255),
     channel VARCHAR(20) NOT NULL DEFAULT 'email', -- email only
@@ -505,16 +534,16 @@ CREATE TABLE notification_log (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_notifications_order ON notification_log (order_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_order ON notification_log (order_id);
 
-CREATE INDEX idx_notifications_email ON notification_log (recipient_email);
+CREATE INDEX IF NOT EXISTS idx_notifications_email ON notification_log (recipient_email);
 
-CREATE INDEX idx_notifications_date ON notification_log (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notifications_date ON notification_log (created_at DESC);
 
 -- ─── 20. AUDIT LOG ──────────────────────────────────────────────────────────
 -- سجل التدقيق (للأمان والامتثال لقانون 18-07)
 
-CREATE TABLE audit_log (
+CREATE TABLE IF NOT EXISTS audit_log (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     user_id UUID REFERENCES users (id) ON DELETE SET NULL,
     action VARCHAR(100) NOT NULL, -- 'create', 'update', 'delete', 'login', 'export'
@@ -527,16 +556,16 @@ CREATE TABLE audit_log (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_audit_user ON audit_log (user_id);
+CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_log (user_id);
 
-CREATE INDEX idx_audit_entity ON audit_log (entity_type, entity_id);
+CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_log (entity_type, entity_id);
 
-CREATE INDEX idx_audit_date ON audit_log (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_date ON audit_log (created_at DESC);
 
 -- ─── 21. DATA DELETION REQUESTS ─────────────────────────────────────────────
 -- طلبات حذف البيانات (قانون 18-07)
 
-CREATE TABLE data_deletion_requests (
+CREATE TABLE IF NOT EXISTS data_deletion_requests (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     customer_id UUID NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
     reason TEXT,
@@ -546,12 +575,12 @@ CREATE TABLE data_deletion_requests (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_deletion_requests_status ON data_deletion_requests (status);
+CREATE INDEX IF NOT EXISTS idx_deletion_requests_status ON data_deletion_requests (status);
 
 -- ─── 22. SESSIONS ───────────────────────────────────────────────────────────
 -- جلسات المستخدمين
 
-CREATE TABLE sessions (
+CREATE TABLE IF NOT EXISTS sessions (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4 (),
     user_id UUID NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     token_hash TEXT NOT NULL UNIQUE,
@@ -562,11 +591,11 @@ CREATE TABLE sessions (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_sessions_user ON sessions (user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions (user_id);
 
-CREATE INDEX idx_sessions_token ON sessions (token_hash);
+CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions (token_hash);
 
-CREATE INDEX idx_sessions_expires ON sessions (expires_at);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions (expires_at);
 
 -- ============================================================================
 -- FUNCTIONS & TRIGGERS
@@ -581,20 +610,28 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+DROP TRIGGER IF EXISTS trg_products_updated ON products;
 CREATE TRIGGER trg_products_updated      BEFORE UPDATE ON products          FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 
+DROP TRIGGER IF EXISTS trg_orders_updated ON orders;
 CREATE TRIGGER trg_orders_updated        BEFORE UPDATE ON orders            FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 
+DROP TRIGGER IF EXISTS trg_customers_updated ON customers;
 CREATE TRIGGER trg_customers_updated     BEFORE UPDATE ON customers         FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 
+DROP TRIGGER IF EXISTS trg_users_updated ON users;
 CREATE TRIGGER trg_users_updated         BEFORE UPDATE ON users             FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 
+DROP TRIGGER IF EXISTS trg_delivery_co_updated ON delivery_companies;
 CREATE TRIGGER trg_delivery_co_updated   BEFORE UPDATE ON delivery_companies FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 
+DROP TRIGGER IF EXISTS trg_payments_updated ON payments;
 CREATE TRIGGER trg_payments_updated      BEFORE UPDATE ON payments          FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 
+DROP TRIGGER IF EXISTS trg_store_settings_updated ON store_settings;
 CREATE TRIGGER trg_store_settings_updated BEFORE UPDATE ON store_settings   FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 
+DROP TRIGGER IF EXISTS trg_delivery_pricing_updated ON delivery_pricing;
 CREATE TRIGGER trg_delivery_pricing_updated BEFORE UPDATE ON delivery_pricing FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 
 -- Auto-generate invoice number
@@ -617,6 +654,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+DROP TRIGGER IF EXISTS trg_orders_invoice ON orders;
 CREATE TRIGGER trg_orders_invoice BEFORE INSERT ON orders FOR EACH ROW EXECUTE FUNCTION generate_invoice_number();
 
 -- Track order status changes
@@ -640,6 +678,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+DROP TRIGGER IF EXISTS trg_orders_status_change ON orders;
 CREATE TRIGGER trg_orders_status_change BEFORE UPDATE ON orders FOR EACH ROW EXECUTE FUNCTION track_order_status_change();
 
 -- Update customer stats after order
@@ -654,6 +693,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+DROP TRIGGER IF EXISTS trg_orders_customer_stats ON orders;
 CREATE TRIGGER trg_orders_customer_stats AFTER INSERT OR UPDATE ON orders FOR EACH ROW EXECUTE FUNCTION update_customer_stats();
 
 -- Update product rating after review
@@ -668,6 +708,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+DROP TRIGGER IF EXISTS trg_reviews_rating ON product_reviews;
 CREATE TRIGGER trg_reviews_rating AFTER INSERT OR UPDATE OR DELETE ON product_reviews FOR EACH ROW EXECUTE FUNCTION update_product_rating();
 
 -- Stock is decremented atomically by the API before the order is inserted
@@ -1540,44 +1581,54 @@ BEGIN
 END $$;
 
 -- users / sessions / email challenges / reset tokens / rate limits: server-internal only.
+DROP POLICY IF EXISTS sys_users ON users;
 CREATE POLICY sys_users ON users FOR ALL USING (app_is_system ())
 WITH
     CHECK (app_is_system ());
 
+DROP POLICY IF EXISTS sys_sessions ON sessions;
 CREATE POLICY sys_sessions ON sessions FOR ALL USING (app_is_system ())
 WITH
     CHECK (app_is_system ());
 
+DROP POLICY IF EXISTS sys_email_challenges ON email_login_challenges;
 CREATE POLICY sys_email_challenges ON email_login_challenges FOR ALL USING (app_is_system ())
 WITH
     CHECK (app_is_system ());
 
+DROP POLICY IF EXISTS sys_resets ON password_reset_tokens;
 CREATE POLICY sys_resets ON password_reset_tokens FOR ALL USING (app_is_system ())
 WITH
     CHECK (app_is_system ());
 
+DROP POLICY IF EXISTS sys_rate_limits ON rate_limits;
 CREATE POLICY sys_rate_limits ON rate_limits FOR ALL USING (app_is_system ())
 WITH
     CHECK (app_is_system ());
 
 -- Server-internal (webhooks, migrations, cleanup) has full access.
+DROP POLICY IF EXISTS sys_customers ON customers;
 CREATE POLICY sys_customers ON customers FOR ALL USING (app_is_system ())
 WITH
     CHECK (app_is_system ());
 
+DROP POLICY IF EXISTS sys_orders ON orders;
 CREATE POLICY sys_orders ON orders FOR ALL USING (app_is_system ())
 WITH
     CHECK (app_is_system ());
 
+DROP POLICY IF EXISTS sys_payments ON payments;
 CREATE POLICY sys_payments ON payments FOR ALL USING (app_is_system ())
 WITH
     CHECK (app_is_system ());
 
+DROP POLICY IF EXISTS sys_history ON order_status_history;
 CREATE POLICY sys_history ON order_status_history FOR ALL USING (app_is_system ())
 WITH
     CHECK (app_is_system ());
 
 -- Staff can manage customers/orders. Delivery users are read-only.
+DROP POLICY IF EXISTS staff_customers ON customers;
 CREATE POLICY staff_customers ON customers FOR ALL USING (
     app_role () IN ('admin', 'manager')
 )
@@ -1586,6 +1637,7 @@ WITH
         app_role () IN ('admin', 'manager')
     );
 
+DROP POLICY IF EXISTS staff_orders ON orders;
 CREATE POLICY staff_orders ON orders FOR ALL USING (
     app_role () IN (
         'admin',
@@ -1598,6 +1650,7 @@ WITH
         app_role () IN ('admin', 'manager')
     );
 
+DROP POLICY IF EXISTS staff_payments ON payments;
 CREATE POLICY staff_payments ON payments FOR ALL USING (
     app_role () IN (
         'admin',
@@ -1610,6 +1663,7 @@ WITH
         app_role () IN ('admin', 'manager')
     );
 
+DROP POLICY IF EXISTS staff_history ON order_status_history;
 CREATE POLICY staff_history ON order_status_history FOR ALL USING (
     app_role () IN (
         'admin',
@@ -1623,25 +1677,30 @@ WITH
     );
 
 -- Guests may only touch their own customer row / their own invoice.
+DROP POLICY IF EXISTS guest_customers_select ON customers;
 CREATE POLICY guest_customers_select ON customers FOR
 SELECT USING (phone = app_phone ());
 
+DROP POLICY IF EXISTS guest_customers_insert ON customers;
 CREATE POLICY guest_customers_insert ON customers FOR
 INSERT
 WITH
     CHECK (phone = app_phone ());
 
+DROP POLICY IF EXISTS guest_customers_update ON customers;
 CREATE POLICY guest_customers_update ON customers FOR
 UPDATE USING (phone = app_phone ())
 WITH
     CHECK (phone = app_phone ());
 
+DROP POLICY IF EXISTS guest_orders_select ON orders;
 CREATE POLICY guest_orders_select ON orders FOR
 SELECT USING (
         invoice_number = app_invoice ()
         AND customer_id = app_customer_id_for_phone ()
     );
 
+DROP POLICY IF EXISTS guest_orders_insert ON orders;
 CREATE POLICY guest_orders_insert ON orders FOR
 INSERT
 WITH
@@ -1650,8 +1709,10 @@ WITH
     );
 
 -- Audit trail: append-only for the app; readable by admins only.
+DROP POLICY IF EXISTS audit_insert ON audit_log;
 CREATE POLICY audit_insert ON audit_log FOR INSERT WITH CHECK (TRUE);
 
+DROP POLICY IF EXISTS audit_select ON audit_log;
 CREATE POLICY audit_select ON audit_log FOR
 SELECT USING (
         app_is_system ()

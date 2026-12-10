@@ -24,7 +24,7 @@
   },
   "homepage": "https://2003782003.github.io/Shope-Khotwa/",
   "dependencies": {
-    "@supabase/server": "^1.9.2",
+    "@supabase/server": "^1.10.0",
     "@tailwindcss/vite": "^4.2.1",
     "argon2": "^0.44.0",
     "cookie-parser": "^1.4.7",
